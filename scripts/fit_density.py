@@ -11,6 +11,7 @@ import argparse
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -150,7 +151,7 @@ def fit_density_estimator(
             )
         input_channels = int(checkpoint.get("in_channels", 1))
         sample_patch, _ = dataset[0]
-        if int(sample_patch.shape[0]) != input_channels:
+        if sample_patch.shape[0] != input_channels:
             raise ValueError(
                 f"Encoder expects {input_channels} input channels but patch data has "
                 f"{sample_patch.shape[0]}. Rebuild shards or use the matching encoder."
@@ -178,6 +179,7 @@ def fit_density_estimator(
             )
         logger.info("Extracted %d real embeddings (dim=%d).", len(z_normal), z_normal.shape[1])
 
+    density_model: Any
     if model_type == "gmm":
         density_model = GaussianMixtureDensity(
             n_components=n_components, covariance_type="diag", random_state=seed
@@ -195,13 +197,15 @@ def fit_density_estimator(
                 "encoder_checkpoint": (
                     str(encoder_ckpt) if encoder_ckpt is not None and not dry_run else None
                 ),
-                "seed": int(seed),
+                "seed": seed,
             }
         )
         density_model.save(str(output_model_path))
     else:
         density_model = RealNVPFlowDensity(dim=z_normal.shape[1], n_layers=4, epochs=10)
         density_model.fit(z_normal)
+        if density_model.flow is None:
+            raise RuntimeError("Density model flow was not initialized.")
         _atomic_torch_save(
             {
                 "flow_state": density_model.flow.state_dict(),

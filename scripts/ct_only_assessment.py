@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 import joblib
 import nibabel as nib
@@ -63,7 +64,7 @@ def _summarize_region(hu: np.ndarray, spacing_mm: tuple[float, float, float]) ->
         raise ValueError("A lung/lobe region is empty or contains no finite CT values.")
     voxel_ml = float(np.prod(spacing_mm) / 1000.0)
     return {
-        "voxel_count": int(values.size),
+        "voxel_count": values.size,
         "volume_ml": float(values.size * voxel_ml),
         "mean_hu": float(np.mean(values)),
         "median_hu": float(np.median(values)),
@@ -93,8 +94,8 @@ def extract_features(ct_dir: Path, lobe_dir: Path, output_csv: Path) -> pd.DataF
                 f"Missing five-lobe mask for {ct_path.name}: expected {mask_path}. "
                 "Generate and quality-check masks before quantitative assessment."
             )
-        ct_img = nib.load(str(ct_path))
-        mask_img = nib.load(str(mask_path))
+        ct_img: Any = nib.load(str(ct_path))
+        mask_img: Any = nib.load(str(mask_path))
         if ct_img.shape[:3] != mask_img.shape[:3] or not np.allclose(
             ct_img.affine, mask_img.affine, rtol=0.0, atol=1e-3
         ):
@@ -123,7 +124,8 @@ def extract_features(ct_dir: Path, lobe_dir: Path, output_csv: Path) -> pd.DataF
                 "Check the DICOM/NIfTI conversion and rescale slope/intercept."
             )
 
-        spacing = tuple(float(v) for v in ct_img.header.get_zooms()[:3])
+        zooms = ct_img.header.get_zooms()
+        spacing = (float(zooms[0]), float(zooms[1]), float(zooms[2]))
         row: dict[str, object] = {"case_id": case_id, "ct_path": str(ct_path)}
         whole_features = _summarize_region(ct[labels > 0], spacing)
         row.update({f"whole_lung_{k}": v for k, v in whole_features.items()})
@@ -198,14 +200,14 @@ def train_labelled_baseline(
     probabilities = model.predict_proba(test[feature_cols])[:, 1]
     predictions = (probabilities >= 0.5).astype(int)
     tn, fp, fn, tp = confusion_matrix(test["copd_label"], predictions, labels=[0, 1]).ravel()
-    metrics = {
+    metrics: dict[str, object] = {
         "task": "report_label_proxy_classification"
         if label_source == "report"
         else "spirometry_labelled_internal_holdout",
         "label_source": label_source,
-        "n_total_cases": int(len(merged)),
-        "n_train_cases": int(len(train)),
-        "n_test_cases": int(len(test)),
+        "n_total_cases": len(merged),
+        "n_train_cases": len(train),
+        "n_test_cases": len(test),
         "n_independent_patients": int(groups.nunique()),
         "patient_group_column": group_col,
         "features": feature_cols,

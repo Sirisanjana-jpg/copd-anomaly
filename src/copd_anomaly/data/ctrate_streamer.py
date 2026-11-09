@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -31,6 +32,8 @@ TIERS = {
     "medium": {"train": 300, "val": 90, "test": 210},
     "full": {"train": 1000, "val": 300, "test": 700},
 }
+
+
 def ctrate_remote_path(volume_name: str) -> str:
     """Build the nested CT-RATE Hub path from a volume filename."""
     name = Path(volume_name).name
@@ -47,6 +50,7 @@ def ctrate_remote_path(volume_name: str) -> str:
     series_dir = f"{subject}_{series}"
 
     return f"dataset/{split}/{subject}/{series_dir}/{name}"
+
 
 def load_ctrate_hu(
     image_path: str | Path,
@@ -65,7 +69,7 @@ def load_ctrate_hu(
     if not np.isfinite(intercept):
         raise ValueError(f"Invalid CT-RATE rescale intercept: {intercept!r}")
 
-    source_img = nib.load(str(image_path))
+    source_img: Any = nib.load(str(image_path))
     raw = np.asarray(source_img.dataobj.get_unscaled(), dtype=np.float32)
 
     if not np.isfinite(raw).all():
@@ -102,12 +106,8 @@ def load_ctrate_hu(
     valid_xyz = canonical_valid_img.get_fdata(dtype=np.float32) > 0.5
 
     # Resample both onto the same 1 mm output grid.
-    canonical_img = resample_to_output(
-        canonical_img, voxel_sizes=(1.0, 1.0, 1.0), order=1
-    )
-    valid_resampled = resample_to_output(
-        canonical_valid_img, voxel_sizes=(1.0, 1.0, 1.0), order=0
-    )
+    canonical_img = resample_to_output(canonical_img, voxel_sizes=(1.0, 1.0, 1.0), order=1)
+    valid_resampled = resample_to_output(canonical_valid_img, voxel_sizes=(1.0, 1.0, 1.0), order=0)
 
     hu_xyz = canonical_img.get_fdata(dtype=np.float32)
     valid_xyz = valid_resampled.get_fdata(dtype=np.float32) > 0.5
@@ -262,7 +262,7 @@ class CTRATEStreamer:
         self.segmenter = LungSegmenter(
             backend="totalsegmentator" if use_lobe_segmentation else "threshold"
         )
-        
+
     def stream_and_process_scan(
         self,
         volume_name: str,
@@ -284,11 +284,7 @@ class CTRATEStreamer:
                 raise ValueError(
                     f"VolumeName must be a plain .nii.gz filename, got {volume_name!r}."
                 )
-            if basename.startswith("train_"):
-                subfolder = "train"
-            elif basename.startswith("valid_"):
-                subfolder = "valid"
-            else:
+            if not (basename.startswith("train_") or basename.startswith("valid_")):
                 raise ValueError(
                     f"Cannot determine CT-RATE split from filename {basename!r}; "
                     "expected train_* or valid_*."
@@ -305,7 +301,7 @@ class CTRATEStreamer:
                 local_dir=self.temp_dir,
             )
             downloaded_path = Path(local_file)
-                       stage = "load_and_resample"
+            stage = "load_and_resample"
 
             img, vol_xyz, valid_xyz = load_ctrate_hu(
                 downloaded_path,
@@ -314,14 +310,10 @@ class CTRATEStreamer:
             )
 
             if not np.isfinite(vol_xyz).all():
-                raise ValueError(
-                    f"Non-finite HU values found in {volume_name}."
-                )
+                raise ValueError(f"Non-finite HU values found in {volume_name}.")
 
             if not np.any(valid_xyz):
-                raise ValueError(
-                    f"No valid voxels found in {volume_name}."
-                )
+                raise ValueError(f"No valid voxels found in {volume_name}.")
 
             intensity_min = float(np.min(vol_xyz[valid_xyz]))
             intensity_max = float(np.max(vol_xyz[valid_xyz]))
@@ -380,17 +372,16 @@ class CTRATEStreamer:
                 int(np.count_nonzero(lung_mask)),
             )
             stage = "patch_extraction"
-           patches, records = self.sampler.extract_patches(
-    volume_insp=vol_zyx,
-    volume_exp=None,
-    lung_mask=lung_mask,
-    lobe_mask=mask if self.use_lobe_segmentation else None,
-    valid_mask=valid_zyx,
-    max_patches_per_scan=self.max_patches_per_scan,
-    patient_id=patient_id,
-    scan_id=volume_name.removesuffix(".nii.gz"),
-)
-
+            patches, records = self.sampler.extract_patches(
+                volume_insp=vol_zyx,
+                volume_exp=None,
+                lung_mask=lung_mask,
+                lobe_mask=mask if self.use_lobe_segmentation else None,
+                valid_mask=valid_zyx,
+                max_patches_per_scan=self.max_patches_per_scan,
+                patient_id=patient_id,
+                scan_id=volume_name.removesuffix(".nii.gz"),
+            )
             if len(records) == 0:
                 logger.warning(
                     "%s: patch extraction returned zero patches; check mask coverage and sampler thresholds.",

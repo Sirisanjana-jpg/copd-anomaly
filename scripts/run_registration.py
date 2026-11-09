@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -59,8 +60,8 @@ def register_pairs(
             continue
 
         logger.info(f"=== Registering {case_id} (fast_mode={fast_mode}) ===")
-        img_insp = nib.load(str(insp_path))
-        img_exp = nib.load(str(exp_path))
+        img_insp: Any = nib.load(str(insp_path))
+        img_exp: Any = nib.load(str(exp_path))
         if not np.allclose(img_insp.affine, img_exp.affine, rtol=0.0, atol=1e-4):
             raise ValueError(
                 f"Geometry mismatch for {case_id}: inhale/exhale affines differ. "
@@ -84,13 +85,17 @@ def register_pairs(
                 f"Non-orthonormal NIfTI direction for {case_id}; explicitly reorient/resample "
                 "the CTs and landmarks before registration."
             )
-        origin_xyz = tuple(float(v) for v in img_insp.affine[:3, 3])
+        origin_xyz = (
+            float(img_insp.affine[0, 3]),
+            float(img_insp.affine[1, 3]),
+            float(img_insp.affine[2, 3]),
+        )
         direction_xyz = tuple(float(v) for v in direction_matrix.ravel())
 
         # Load or generate masks
         insp_mask_path = masks_dir / f"{case_id}_insp_mask.nii.gz"
         if insp_mask_path.exists():
-            mask_img = nib.load(str(insp_mask_path))
+            mask_img: Any = nib.load(str(insp_mask_path))
             if mask_img.shape != img_insp.shape or not np.allclose(
                 mask_img.affine, img_insp.affine, rtol=0.0, atol=1e-4
             ):
@@ -103,12 +108,12 @@ def register_pairs(
 
         exp_mask_path = masks_dir / f"{case_id}_exp_mask.nii.gz"
         if exp_mask_path.exists():
-            mask_img = nib.load(str(exp_mask_path))
-            if mask_img.shape != img_exp.shape or not np.allclose(
-                mask_img.affine, img_exp.affine, rtol=0.0, atol=1e-4
+            mask_exp_img: Any = nib.load(str(exp_mask_path))
+            if mask_exp_img.shape != img_exp.shape or not np.allclose(
+                mask_exp_img.affine, img_exp.affine, rtol=0.0, atol=1e-4
             ):
                 raise ValueError(f"Exhale mask geometry does not match CT for {case_id}.")
-            mask_exp = np.transpose(mask_img.get_fdata(dtype=np.float32), (2, 1, 0)).astype(
+            mask_exp = np.transpose(mask_exp_img.get_fdata(dtype=np.float32), (2, 1, 0)).astype(
                 np.uint8
             )
         else:

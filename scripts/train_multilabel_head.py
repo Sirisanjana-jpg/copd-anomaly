@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import joblib
 import numpy as np
@@ -23,26 +24,9 @@ from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-CTRATE_LABELS = [
-    "Medical material",
-    "Arterial wall calcification",
-    "Cardiomegaly",
-    "Pericardial effusion",
-    "Coronary artery wall calcification",
-    "Hiatal hernia",
-    "Lymphadenopathy",
-    "Emphysema",
-    "Atelectasis",
-    "Lung nodule",
-    "Lung opacity",
-    "Pulmonary fibrotic sequela",
-    "Pleural effusion",
-    "Mosaic attenuation pattern",
-    "Peribronchial thickening",
-    "Consolidation",
-    "Bronchiectasis",
-    "Interlobular septal thickening",
-]
+from copd_anomaly.labels.abnormalities import CTRATE_FINDINGS_VOCABULARY
+
+CTRATE_LABELS = CTRATE_FINDINGS_VOCABULARY
 
 
 def _find_key(frame: pd.DataFrame, candidates: tuple[str, ...], description: str) -> str:
@@ -53,7 +37,7 @@ def _find_key(frame: pd.DataFrame, candidates: tuple[str, ...], description: str
 
 
 def _patient_group(volume_name: str) -> str:
-    value = str(volume_name)
+    value = volume_name
     # CT-RATE IDs typically look like train_123_a_1 / valid_53_a_1.
     match = re.match(r"^(train|valid|validation)_([0-9]+)(?:_|$)", value, re.IGNORECASE)
     if match:
@@ -69,7 +53,7 @@ def train_multilabel_head(
     output_dir: Path,
     test_size: float = 0.2,
     seed: int = 42,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     if not 0.1 <= test_size <= 0.4:
         raise ValueError("test_size must be between 0.1 and 0.4.")
     embeddings = pd.read_csv(embeddings_csv)
@@ -177,9 +161,9 @@ def train_multilabel_head(
     report = {
         "task": "18-label chest CT finding classification from image embeddings",
         "label_source": "CT-RATE report-derived pseudo-labels",
-        "n_matched_scans": int(len(joined)),
-        "n_train_scans": int(len(train_frame)),
-        "n_test_scans": int(len(test_frame)),
+        "n_matched_scans": len(joined),
+        "n_train_scans": len(train_frame),
+        "n_test_scans": len(test_frame),
         "n_patient_groups": int(groups.nunique()),
         "embedding_features": feature_cols,
         "macro_roc_auc_over_evaluable_labels": float(np.mean(aucs)) if aucs else None,

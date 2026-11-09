@@ -136,8 +136,7 @@ python scripts/build_dirlab_manifest.py
 # Run deformable registration and benchmark TRE
 python scripts/run_registration.py --config-name experiment/dirlab_pipeline
 
-# Compute parametric response mapping (PRM) and lobe statistics
-python scripts/compute_prm.py
+# Run lobe feature analysis and parametric response mapping
 python scripts/lobe_analysis.py
 ```
 

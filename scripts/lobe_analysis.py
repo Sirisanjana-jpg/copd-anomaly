@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -121,10 +122,12 @@ def run_lobe_analysis(
                     )
                 )
             case_id = str(scan_id).split("_")[0]
-            features = builder.build_features(
-                group["anomaly_score"].to_numpy(dtype=float),
-                records,
-                prm_by_case.get(case_id, {}),
+            features: dict[str, Any] = dict(
+                builder.build_features(
+                    group["anomaly_score"].to_numpy(dtype=float),
+                    records,
+                    prm_by_case.get(case_id, {}),
+                )
             )
             features["patient_id"] = str(patient_id)
             features["scan_id"] = str(scan_id)
@@ -171,7 +174,7 @@ def run_lobe_analysis(
             )
             for idx in range(n_patches)
         ]
-        features = builder.build_features(scores, records, {})
+        features = dict(builder.build_features(scores, records, {}))
         features["case_id"] = case_id
         features["data_status"] = "SYNTHETIC_DRY_RUN_NOT_REAL_DIRLAB"
         records_by_case.append(features)

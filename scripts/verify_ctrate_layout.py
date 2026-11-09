@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from copd_anomaly.utils.helpers import get_logger
 
@@ -24,7 +25,7 @@ def verify_layout(
     output_report.parent.mkdir(parents=True, exist_ok=True)
     token = os.environ.get("HF_TOKEN") or os.environ.get("HF_READ")
 
-    report = {
+    report: dict[str, Any] = {
         "repo_id": repo_id,
         "token_present": bool(token),
         "files_checked": [],

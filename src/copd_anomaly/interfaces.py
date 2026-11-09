@@ -51,6 +51,7 @@ class PatchRecord:
     lung_fraction: float
     volume_weight: float
     laa950_fraction: float
+    lobe_fractions: tuple[float, float, float, float, float] | None = None
 
 
 @runtime_checkable
@@ -130,13 +131,17 @@ class PatchSampler(Protocol):
         volume_insp: np.ndarray,
         volume_exp: np.ndarray | None,
         lung_mask: np.ndarray,
-        lobe_mask: np.ndarray | None,
-        patch_size: int = 50,
+        lobe_mask: np.ndarray | None = None,
+        valid_mask: np.ndarray | None = None,
+        patch_size: int | None = None,
         overlap: float = 0.2,
-        min_lung_fraction: float = 0.7,
+        min_lung_fraction: float | None = None,
         max_patches_per_scan: int = 100,
+        patient_id: str = "unknown",
+        scan_id: str = "unknown",
+        seed: int = 42,
     ) -> tuple[np.ndarray, list[PatchRecord]]:
-        """Extracts 3D volumetric patches restricted to lung mask."""
+        """Extract valid 3D patches restricted to lung parenchyma."""
         ...
 
 

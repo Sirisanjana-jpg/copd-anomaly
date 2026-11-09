@@ -36,3 +36,22 @@ def test_lobe_mask_rejects_shape_mismatch_and_fractional_labels() -> None:
     fractional[0, 0, 0] = 1.5
     with pytest.raises(ValueError, match="non-integer"):
         validate_lobe_mask(fractional, require_all=False)
+
+
+def test_lobe_mask_rejects_subthreshold_coverage() -> None:
+    mask = np.zeros((10, 10, 10), dtype=np.uint8)
+    for label in range(1, 6):
+        # Only 5 voxels per lobe
+        mask[label, 0:5, 0] = label
+
+    # Requires at least 10 voxels per lobe
+    with pytest.raises(ValueError, match="below threshold 10"):
+        validate_lobe_mask(mask, min_voxels_per_lobe=10)
+
+    # Requires total lung voxels >= 50 (only 25 are present)
+    with pytest.raises(ValueError, match="Total lung voxels 25 is below threshold 50"):
+        validate_lobe_mask(mask, min_voxels_per_lobe=1, min_total_lung_voxels=50)
+
+    # Lung fraction out of bounds
+    with pytest.raises(ValueError, match="Lung volume fraction"):
+        validate_lobe_mask(mask, min_voxels_per_lobe=1, min_lung_fraction=0.10)

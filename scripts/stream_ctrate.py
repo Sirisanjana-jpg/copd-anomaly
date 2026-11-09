@@ -240,7 +240,7 @@ def stream_ctrate(
                 raise ValueError("max_volumes_per_split must be positive when supplied.")
             volumes = volumes[:max_volumes_per_split]
 
-                for row in volumes:
+        for row in volumes:
             volume_name = str(row["VolumeName"])
             scan_id = Path(volume_name).name.replace(".nii.gz", "")
             patient_id = str(row["patient_id"])
@@ -262,7 +262,6 @@ def stream_ctrate(
                 )
 
                 if count > 0:
-                    writer.close()
                     completed_scans.add(scan_id)
                     status = "success"
                 else:
@@ -279,6 +278,22 @@ def stream_ctrate(
                         "error": "",
                     },
                 )
+                logger.info("%s: status=%s patches=%d", volume_name, status, count)
+            except Exception as exc:
+                _append_log(
+                    log_path,
+                    {
+                        "scan_id": scan_id,
+                        "patient_id": patient_id,
+                        "volume_name": volume_name,
+                        "status": "failed",
+                        "patch_count": 0,
+                        "error": (
+                            f"exception={type(exc).__name__}; message={exc}\n"
+                            f"{traceback.format_exc()}"
+                        ),
+                    },
+                )
                 logger.exception(
                     "Failed volume %s; continuing to the next selected volume.", volume_name
                 )
@@ -288,7 +303,7 @@ def stream_ctrate(
         manifest = split_dir / "patch_manifest.parquet"
         if manifest.is_file():
             frame = pd.read_parquet(manifest)
-            split_summary[split_name] = int(len(frame))
+            split_summary[split_name] = len(frame)
         else:
             split_summary[split_name] = 0
         if log_path.is_file():

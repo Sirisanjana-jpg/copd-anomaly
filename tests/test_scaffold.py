@@ -61,6 +61,7 @@ def test_interface_dataclasses():
         tre_stats={"mean_mm": 1.1, "sd_mm": 0.5},
     )
     assert reg_result.warped_volume.shape == (10, 10, 10)
+    assert reg_result.tre_stats is not None
     assert reg_result.tre_stats["mean_mm"] == 1.1
 
 

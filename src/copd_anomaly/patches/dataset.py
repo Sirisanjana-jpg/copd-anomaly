@@ -86,6 +86,20 @@ class ShardedPatchWriter:
                 "shard_name": f"shard_{self.current_shard_idx:04d}.npy",
                 "index_in_shard": len(self.buffer_patches) - 1,
             }
+            lobe_fracs = records[i].lobe_fractions
+            if lobe_fracs is not None:
+                rec_dict["lobe_1_fraction"] = float(lobe_fracs[0])
+                rec_dict["lobe_2_fraction"] = float(lobe_fracs[1])
+                rec_dict["lobe_3_fraction"] = float(lobe_fracs[2])
+                rec_dict["lobe_4_fraction"] = float(lobe_fracs[3])
+                rec_dict["lobe_5_fraction"] = float(lobe_fracs[4])
+            else:
+                rec_dict["lobe_1_fraction"] = np.nan
+                rec_dict["lobe_2_fraction"] = np.nan
+                rec_dict["lobe_3_fraction"] = np.nan
+                rec_dict["lobe_4_fraction"] = np.nan
+                rec_dict["lobe_5_fraction"] = np.nan
+
             self.buffer_records.append(rec_dict)
 
             if len(self.buffer_patches) >= self.shard_size:
@@ -105,11 +119,16 @@ class ShardedPatchWriter:
                 os.fsync(handle.fileno())
             # Re-open before publishing so a failed/partial write is never treated as a shard.
             check = np.load(temp_path, mmap_mode="r", allow_pickle=False)
-            if check.shape != arr.shape or check.dtype != np.uint8:
-                raise OSError(
-                    f"Shard verification failed for {shard_name}: "
-                    f"shape={check.shape}, dtype={check.dtype}."
-                )
+            try:
+                if check.shape != arr.shape or check.dtype != np.uint8:
+                    raise OSError(
+                        f"Shard verification failed for {shard_name}: "
+                        f"shape={check.shape}, dtype={check.dtype}."
+                    )
+            finally:
+                if hasattr(check, "_mmap") and check._mmap is not None:
+                    check._mmap.close()
+                del check
             os.replace(temp_path, shard_path)
         finally:
             if temp_path.exists():
@@ -167,6 +186,8 @@ class ShardedPatchDataset(Dataset):
         max_cached_shards: int = 4,
     ) -> None:
         self.dataset_dir = Path(dataset_dir)
+        self._shard_cache: dict[str, np.ndarray] = {}
+        self._cache_keys_lru: list[str] = []
         if max_cached_shards < 1:
             raise ValueError(f"max_cached_shards must be >= 1, got {max_cached_shards}.")
         manifest_path = self.dataset_dir / "patch_manifest.parquet"
@@ -252,6 +273,23 @@ class ShardedPatchDataset(Dataset):
             raise ValueError("Patch manifest contains duplicate patch_id values.")
         if self.manifest.duplicated(subset=["shard_name", "index_in_shard"]).any():
             raise ValueError("Multiple manifest rows point to the same patch in a shard.")
+        lobe_cols = [f"lobe_{i}_fraction" for i in range(1, 6)]
+        if set(lobe_cols).issubset(self.manifest.columns):
+            for col in lobe_cols:
+                numeric_series = pd.to_numeric(self.manifest[col], errors="coerce")
+                valid_mask = numeric_series.notna()
+                if valid_mask.any():
+                    vals = numeric_series[valid_mask].to_numpy(dtype=np.float64)
+                    if (
+                        not np.isfinite(vals).all()
+                        or (vals < -1e-6).any()
+                        or (vals > 1.0 + 1e-6).any()
+                    ):
+                        raise ValueError(
+                            f"Patch manifest column {col!r} contains values outside [0, 1]."
+                        )
+                self.manifest[col] = numeric_series
+
         self._validate_shard_references()
         if normal_only and "laa950_fraction" in self.manifest.columns:
             self.manifest = self.manifest[
@@ -263,8 +301,6 @@ class ShardedPatchDataset(Dataset):
 
         self.transform = transform
         self.max_cached_shards = max_cached_shards
-        self._shard_cache: dict[str, np.ndarray] = {}
-        self._cache_keys_lru: list[str] = []
 
     def _validate_shard_references(self) -> None:
         """Validate shard headers and manifest indices without loading patch arrays into RAM."""
@@ -275,30 +311,48 @@ class ShardedPatchDataset(Dataset):
                 shard = np.load(shard_path, mmap_mode="r", allow_pickle=False)
             except Exception as exc:
                 raise OSError(f"Cannot read patch shard {shard_path}: {exc}") from exc
-            if shard.ndim != 5 or shard.dtype != np.uint8:
-                raise ValueError(
-                    f"Invalid patch shard {shard_path}: expected uint8 5D array, "
-                    f"got shape={shard.shape}, dtype={shard.dtype}."
-                )
-            patch_shape = tuple(shard.shape[1:])
-            if expected_patch_shape is None:
-                expected_patch_shape = patch_shape
-            elif patch_shape != expected_patch_shape:
-                raise ValueError(
-                    f"Patch shape differs across shards: {shard_path} has {patch_shape}, "
-                    f"expected {expected_patch_shape}."
-                )
-            indices = rows["index_in_shard"].astype(int)
-            if indices.max() >= len(shard):
-                raise IndexError(
-                    f"Manifest references index {indices.max()} in {shard_path}, "
-                    f"but shard contains only {len(shard)} patches."
-                )
-            if indices.min() < 0:
-                raise IndexError(f"Manifest contains a negative index for {shard_path}.")
+            try:
+                if shard.ndim != 5 or shard.dtype != np.uint8:
+                    raise ValueError(
+                        f"Invalid patch shard {shard_path}: expected uint8 5D array, "
+                        f"got shape={shard.shape}, dtype={shard.dtype}."
+                    )
+                patch_shape = tuple(shard.shape[1:])
+                if expected_patch_shape is None:
+                    expected_patch_shape = patch_shape
+                elif patch_shape != expected_patch_shape:
+                    raise ValueError(
+                        f"Patch shape differs across shards: {shard_path} has {patch_shape}, "
+                        f"expected {expected_patch_shape}."
+                    )
+                indices = rows["index_in_shard"].astype(int)
+                if indices.max() >= len(shard):
+                    raise IndexError(
+                        f"Manifest references index {indices.max()} in {shard_path}, "
+                        f"but shard contains only {len(shard)} patches."
+                    )
+                if indices.min() < 0:
+                    raise IndexError(f"Manifest contains a negative index for {shard_path}.")
+            finally:
+                if hasattr(shard, "_mmap") and shard._mmap is not None:
+                    shard._mmap.close()
+                del shard
 
     def __len__(self) -> int:
         return len(self.manifest)
+
+    def close(self) -> None:
+        """Close any cached memory-mapped shard files."""
+        if hasattr(self, "_shard_cache"):
+            for data in self._shard_cache.values():
+                if hasattr(data, "_mmap") and data._mmap is not None:
+                    data._mmap.close()
+            self._shard_cache.clear()
+        if hasattr(self, "_cache_keys_lru"):
+            self._cache_keys_lru.clear()
+
+    def __del__(self) -> None:
+        self.close()
 
     def _load_shard(self, shard_name: str) -> np.ndarray:
         if shard_name in self._shard_cache:
@@ -320,7 +374,13 @@ class ShardedPatchDataset(Dataset):
 
         if len(self._cache_keys_lru) >= self.max_cached_shards:
             oldest = self._cache_keys_lru.pop(0)
-            self._shard_cache.pop(oldest, None)
+            old_data = self._shard_cache.pop(oldest, None)
+            if (
+                old_data is not None
+                and hasattr(old_data, "_mmap")
+                and getattr(old_data, "_mmap", None) is not None
+            ):
+                old_data._mmap.close()
 
         self._shard_cache[shard_name] = data
         self._cache_keys_lru.append(shard_name)
@@ -345,7 +405,7 @@ class ShardedPatchDataset(Dataset):
         if self.transform is not None:
             tensor = self.transform(tensor)
 
-        meta = {
+        meta: dict[str, Any] = {
             "patch_id": row["patch_id"],
             "patient_id": row["patient_id"],
             "scan_id": row["scan_id"],
@@ -353,4 +413,16 @@ class ShardedPatchDataset(Dataset):
             "lung_fraction": float(row["lung_fraction"]),
             "laa950_fraction": float(row["laa950_fraction"]),
         }
+        if "lobe_1_fraction" in row and pd.notna(row["lobe_1_fraction"]):
+            meta["lobe_fractions"] = (
+                float(row["lobe_1_fraction"]),
+                float(row["lobe_2_fraction"]),
+                float(row["lobe_3_fraction"]),
+                float(row["lobe_4_fraction"]),
+                float(row["lobe_5_fraction"]),
+            )
+            for i in range(1, 6):
+                col = f"lobe_{i}_fraction"
+                meta[col] = float(row[col])
+
         return tensor, meta

@@ -4,6 +4,8 @@ Unit tests for CT-RATE label extraction, normal-lung criteria, and intensity win
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 
 from copd_anomaly.labels.abnormalities import (
@@ -16,7 +18,7 @@ from copd_anomaly.labels.abnormalities import (
 def test_is_normal_control_criteria():
     """Verify strict normal control definition across the 7 required pulmonary targets."""
     # Completely clean scan
-    clean_row = dict.fromkeys(TARGET_NORMAL_NEGATIVE_COLUMNS, 0)
+    clean_row: dict[str, Any] = dict.fromkeys(TARGET_NORMAL_NEGATIVE_COLUMNS, 0)
     clean_row["Cardiomegaly"] = 1  # Extrapulmonary abnormality allowed
     assert is_normal_control(clean_row) is True
 

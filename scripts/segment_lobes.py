@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -46,8 +47,8 @@ def segment_directory(
 
     for scan_path in scans:
         logger.info("Segmenting five lobes for %s", scan_path.name)
-        original = nib.load(str(scan_path))
-        canonical = nib.as_closest_canonical(original)
+        original: Any = nib.load(str(scan_path))
+        canonical: Any = nib.as_closest_canonical(original)
         volume_xyz = canonical.get_fdata(dtype=np.float32)
         if not np.isfinite(volume_xyz).all():
             raise ValueError(f"Non-finite CT values in {scan_path}.")

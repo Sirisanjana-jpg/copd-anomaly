@@ -120,6 +120,8 @@ class GaussianMixtureDensity(DensityModel):
 class AffineCouplingLayer(nn.Module):
     """Coupling layer for RealNVP normalizing flow."""
 
+    mask: torch.Tensor
+
     def __init__(self, dim: int, mask: torch.Tensor, hidden_dim: int = 128) -> None:
         super().__init__()
         self.dim = dim

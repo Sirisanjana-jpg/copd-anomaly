@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -29,7 +30,9 @@ def test_five_lobe_mil_writes_scan_metrics_and_lobe_hypotheses(tmp_path: Path) -
     feature_path, label_path = tmp_path / "lobes.csv", tmp_path / "labels.csv"
     pd.DataFrame(lobe_rows).to_csv(feature_path, index=False)
     pd.DataFrame(label_rows).to_csv(label_path, index=False)
-    report = train_lobe_mil(feature_path, label_path, tmp_path / "out", epochs=3, seed=7)
+    report: dict[str, Any] = train_lobe_mil(
+        feature_path, label_path, tmp_path / "out", epochs=3, seed=7
+    )
     assert report["localization_status"].startswith("WEAK_LOCALIZATION")
     assert len(report["per_label_metrics"]) == 18
     assert (tmp_path / "out" / "five_lobe_mil.pt").is_file()

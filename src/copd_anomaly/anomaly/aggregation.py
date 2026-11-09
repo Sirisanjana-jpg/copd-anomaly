@@ -12,6 +12,9 @@ from typing import Literal
 import numpy as np
 
 from copd_anomaly.interfaces import Aggregator
+from copd_anomaly.utils.helpers import get_logger
+
+logger = get_logger("score_aggregation")
 
 
 class ScoreAggregator(Aggregator):
@@ -42,35 +45,50 @@ class ScoreAggregator(Aggregator):
         Returns:
             Scalar anomaly score S(X).
         """
-        if len(patch_scores) == 0:
+        scores = np.asarray(patch_scores, dtype=np.float32)
+        if len(scores) == 0:
+            logger.warning("Empty patch scores provided to aggregate; returning 0.0.")
             return 0.0
 
+        if not np.isfinite(scores).all():
+            raise ValueError("patch_scores contains NaN or infinite values.")
+
         if self.method == "mean":
-            return float(np.mean(patch_scores))
+            return float(np.mean(scores))
         if self.method == "p90":
-            return float(np.percentile(patch_scores, 90))
+            return float(np.percentile(scores, 90))
         if self.method == "p95":
-            return float(np.percentile(patch_scores, 95))
+            return float(np.percentile(scores, 95))
         if self.method == "top_k":
-            k = min(self.top_k, len(patch_scores))
-            top_k_vals = np.partition(patch_scores, -k)[-k:]
+            k = min(self.top_k, len(scores))
+            top_k_vals = np.partition(scores, -k)[-k:]
             return float(np.mean(top_k_vals))
         if self.method == "weighted":
-            if volume_weights is not None and np.sum(volume_weights) > 0:
-                return float(np.average(patch_scores, weights=volume_weights))
-            return float(np.mean(patch_scores))
+            if volume_weights is not None:
+                weights = np.asarray(volume_weights, dtype=np.float32)
+                if not np.isfinite(weights).all():
+                    raise ValueError("volume_weights contains non-finite values.")
+                if len(weights) != len(scores):
+                    raise ValueError("Length mismatch between patch_scores and volume_weights.")
+                if np.sum(weights) > 0:
+                    return float(np.average(scores, weights=weights))
+            return float(np.mean(scores))
         if self.method == "lobe_max":
-            if lobe_ids is not None and np.any(lobe_ids > 0):
-                lobe_means = []
-                for lobe_id in range(1, 6):
-                    in_lobe = lobe_ids == lobe_id
-                    if np.any(in_lobe):
-                        lobe_means.append(float(np.mean(patch_scores[in_lobe])))
-                if lobe_means:
-                    return float(np.max(lobe_means))
-            return float(np.mean(patch_scores))
+            if lobe_ids is not None:
+                lobes = np.asarray(lobe_ids)
+                if len(lobes) != len(scores):
+                    raise ValueError("Length mismatch between patch_scores and lobe_ids.")
+                if np.any(lobes > 0):
+                    lobe_means = []
+                    for lobe_id in range(1, 6):
+                        in_lobe = lobes == lobe_id
+                        if np.any(in_lobe):
+                            lobe_means.append(float(np.mean(scores[in_lobe])))
+                    if lobe_means:
+                        return float(np.max(lobe_means))
+            return float(np.mean(scores))
 
-        return float(np.mean(patch_scores))
+        return float(np.mean(scores))
 
 
 def extract_patient_anomaly_summary(
@@ -78,27 +96,38 @@ def extract_patient_anomaly_summary(
     lobe_ids: np.ndarray | None = None,
 ) -> dict[str, float]:
     """Extracts multi-faceted patient-level anomaly score metrics."""
-    if len(patch_scores) == 0:
+    scores = np.asarray(patch_scores, dtype=np.float32)
+    if len(scores) == 0:
         return {}
 
+    if not np.isfinite(scores).all():
+        raise ValueError("patch_scores contains NaN or infinite values.")
+
     summary = {
-        "anomaly_mean": float(np.mean(patch_scores)),
-        "anomaly_std": float(np.std(patch_scores)),
-        "anomaly_median": float(np.median(patch_scores)),
-        "anomaly_p90": float(np.percentile(patch_scores, 90)),
-        "anomaly_p95": float(np.percentile(patch_scores, 95)),
-        "anomaly_max": float(np.max(patch_scores)),
+        "anomaly_mean": float(np.mean(scores)),
+        "anomaly_std": float(np.std(scores)),
+        "anomaly_median": float(np.median(scores)),
+        "anomaly_p90": float(np.percentile(scores, 90)),
+        "anomaly_p95": float(np.percentile(scores, 95)),
+        "anomaly_max": float(np.max(scores)),
     }
 
-    if lobe_ids is not None and np.any(lobe_ids > 0):
+    if lobe_ids is not None:
+        lobes = np.asarray(lobe_ids)
+        if len(lobes) != len(scores):
+            raise ValueError("Length mismatch between patch_scores and lobe_ids.")
+        lobe_names = ["rul", "rml", "rll", "lul", "lll"]
         lobe_means = {}
-        for lobe_id, name in enumerate(["rul", "rml", "rll", "lul", "lll"], start=1):
-            mask = lobe_ids == lobe_id
+        for lobe_id, name in enumerate(lobe_names, start=1):
+            mask = lobes == lobe_id
             if np.any(mask):
-                val = float(np.mean(patch_scores[mask]))
+                val = float(np.mean(scores[mask]))
                 summary[f"{name}_anomaly_mean"] = val
                 lobe_means[name] = val
+            else:
+                summary[f"{name}_anomaly_mean"] = float("nan")
 
+        summary["lobes_observed_count"] = float(len(lobe_means))
         if (
             "rul" in lobe_means
             and "lul" in lobe_means
@@ -108,8 +137,12 @@ def extract_patient_anomaly_summary(
             upper_mean = (lobe_means["rul"] + lobe_means["lul"]) / 2.0
             lower_mean = (lobe_means["rll"] + lobe_means["lll"]) / 2.0
             summary["anomaly_upper_lower_ratio"] = float(upper_mean / (lower_mean + 1e-6))
+        else:
+            summary["anomaly_upper_lower_ratio"] = float("nan")
 
         if len(lobe_means) == 5:
             summary["anomaly_heterogeneity_index"] = float(np.std(list(lobe_means.values())))
+        else:
+            summary["anomaly_heterogeneity_index"] = float("nan")
 
     return summary

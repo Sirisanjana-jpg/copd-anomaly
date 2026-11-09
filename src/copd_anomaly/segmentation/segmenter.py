@@ -15,7 +15,7 @@ import importlib.util
 from typing import Literal
 
 import numpy as np
-import scipy.ndimage as ndi
+import scipy.ndimage as ndi  # type: ignore[import-untyped]
 
 from copd_anomaly.interfaces import Segmenter
 from copd_anomaly.utils.helpers import get_logger
@@ -239,8 +239,24 @@ def validate_lobe_mask(
     mask: np.ndarray,
     expected_shape: tuple[int, ...] | None = None,
     require_all: bool = True,
+    min_voxels_per_lobe: int = 1,
+    min_total_lung_voxels: int = 1,
+    min_lung_fraction: float | None = None,
+    max_lung_fraction: float | None = None,
 ) -> np.ndarray:
-    """Validate anatomical label semantics before a mask enters lobe-wise analysis."""
+    """Validate anatomical label semantics and coverage before a mask enters lobe-wise analysis.
+
+    Checks:
+    - 3D spatial dimensions matching expected_shape (if supplied).
+    - Finite numeric entries representing non-negative integer labels.
+    - Labels must be a subset of {0, 1, 2, 3, 4, 5}.
+    - Mask cannot be empty.
+    - If require_all=True, all five lobes 1..5 must be present.
+    - Per-lobe voxel count must be >= min_voxels_per_lobe for present lobes.
+    - Total lung voxel count must be >= min_total_lung_voxels.
+    - Lung fraction relative to total volume must be within [min_lung_fraction, max_lung_fraction]
+      when thresholds are supplied.
+    """
     labels = np.asarray(mask)
     if labels.ndim != 3:
         raise ValueError(f"Lobe mask must be 3D (Z, Y, X), got shape {labels.shape}.")
@@ -263,4 +279,32 @@ def validate_lobe_mask(
             f"Expected all five lobe labels 1..5; found {sorted(present)}. "
             "Do not report complete lobe-wise features from a partial mask."
         )
+
+    # Per-lobe voxel count validation
+    if min_voxels_per_lobe > 0:
+        targets = {1, 2, 3, 4, 5} if require_all else present
+        for lobe_id in sorted(targets):
+            count = int(np.count_nonzero(labels == lobe_id))
+            if count < min_voxels_per_lobe:
+                raise ValueError(
+                    f"Lobe {lobe_id} has only {count} voxels, below threshold {min_voxels_per_lobe}."
+                )
+
+    total_lung_voxels = int(np.count_nonzero(labels > 0))
+    if min_total_lung_voxels > 0 and total_lung_voxels < min_total_lung_voxels:
+        raise ValueError(
+            f"Total lung voxels {total_lung_voxels} is below threshold {min_total_lung_voxels}."
+        )
+
+    if min_lung_fraction is not None or max_lung_fraction is not None:
+        fraction = total_lung_voxels / float(labels.size)
+        if min_lung_fraction is not None and fraction < min_lung_fraction:
+            raise ValueError(
+                f"Lung volume fraction {fraction:.4f} is below minimum {min_lung_fraction}."
+            )
+        if max_lung_fraction is not None and fraction > max_lung_fraction:
+            raise ValueError(
+                f"Lung volume fraction {fraction:.4f} exceeds maximum {max_lung_fraction}."
+            )
+
     return labels.astype(np.uint8, copy=False)

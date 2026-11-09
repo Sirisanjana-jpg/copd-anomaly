@@ -32,6 +32,7 @@ def test_train_multilabel_head_creates_metrics_and_predictions(tmp_path: Path) -
     metrics = train_multilabel_head(emb_path, labels_path, tmp_path / "out", seed=5)
     assert metrics["label_source"] == "CT-RATE report-derived pseudo-labels"
     assert metrics["clinical_validation_status"] == "NOT_CLINICALLY_VALIDATED"
+    assert isinstance(metrics["per_label_metrics"], dict)
     assert len(metrics["per_label_metrics"]) == 18
     assert (tmp_path / "out" / "metrics.json").is_file()
     assert (tmp_path / "out" / "holdout_predictions.csv").is_file()

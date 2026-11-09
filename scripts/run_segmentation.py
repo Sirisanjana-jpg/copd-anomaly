@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any, Literal
 
 import nibabel as nib
 import numpy as np
@@ -21,7 +22,7 @@ logger = get_logger("run_segmentation")
 def segment_scans(
     nifti_dir: Path,
     output_mask_dir: Path,
-    backend: str = "auto",
+    backend: Literal["auto", "totalsegmentator", "lungmask", "threshold"] = "auto",
     cases: list[str] | None = None,
 ) -> None:
     output_mask_dir.mkdir(parents=True, exist_ok=True)
@@ -44,7 +45,7 @@ def segment_scans(
             continue
 
         logger.info(f"Segmenting {scan_id}...")
-        img = nib.load(str(nifti_path))
+        img: Any = nib.load(str(nifti_path))
         # NIfTI is (X, Y, Z); transpose to (Z, Y, X) for segmenter
         vol_xyz = img.get_fdata().astype(np.float32)
         vol_zyx = np.transpose(vol_xyz, (2, 1, 0))

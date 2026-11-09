@@ -16,6 +16,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -112,8 +113,8 @@ def create_binary_masks_from_lobes(
             raise FileNotFoundError(f"Expected inspiratory NIfTI is missing: {scan}")
         if not lobe_path.is_file():
             raise FileNotFoundError(f"Expected five-lobe segmentation is missing: {lobe_path}")
-        image = nib.load(str(scan))
-        lobe_image = nib.load(str(lobe_path))
+        image: Any = nib.load(str(scan))
+        lobe_image: Any = nib.load(str(lobe_path))
         if image.shape[:3] != lobe_image.shape[:3] or not np.allclose(
             image.affine, lobe_image.affine, rtol=0.0, atol=1e-4
         ):

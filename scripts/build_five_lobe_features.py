@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -40,7 +41,7 @@ def _region_features(
     if values.size == 0:
         raise ValueError("Empty lobe region encountered.")
     return {
-        "voxel_count": int(values.size),
+        "voxel_count": values.size,
         "volume_ml": float(values.size * np.prod(spacing_xyz) / 1000.0),
         "mean_hu": float(np.mean(values)),
         "median_hu": float(np.median(values)),
@@ -79,7 +80,8 @@ def build_lobe_feature_table(ct_dir: Path, lobe_dir: Path, output_csv: Path) -> 
             raise FileNotFoundError(
                 f"Missing lobe mask for {ct_path}: expected a file named {mask_name}."
             )
-        ct_img, mask_img = nib.load(str(ct_path)), nib.load(str(mask_path))
+        ct_img: Any = nib.load(str(ct_path))
+        mask_img: Any = nib.load(str(mask_path))
         if ct_img.shape[:3] != mask_img.shape[:3] or not np.allclose(
             ct_img.affine, mask_img.affine, rtol=0.0, atol=1e-3
         ):
@@ -101,7 +103,8 @@ def build_lobe_feature_table(ct_dir: Path, lobe_dir: Path, output_csv: Path) -> 
             raise ValueError(
                 f"Scan {scan_id} must contain lobe labels 1-5; found {sorted(present)}."
             )
-        spacing = tuple(float(v) for v in ct_img.header.get_zooms()[:3])
+        zooms = ct_img.header.get_zooms()
+        spacing = (float(zooms[0]), float(zooms[1]), float(zooms[2]))
         relative_parts = ct_path.relative_to(ct_dir).parts
         if len(relative_parts) >= 3:
             patient_id = relative_parts[-3]

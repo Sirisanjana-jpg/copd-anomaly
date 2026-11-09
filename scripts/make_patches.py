@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -71,9 +72,9 @@ def extract_and_shard_patches(
             continue
 
         logger.info("Extracting patches from %s...", scan_id)
-        img_insp = nib.load(str(nifti_path))
+        img_insp: Any = nib.load(str(nifti_path))
         vol_insp = np.transpose(img_insp.get_fdata(dtype=np.float32), (2, 1, 0))
-        img_mask = nib.load(str(mask_path))
+        img_mask: Any = nib.load(str(mask_path))
         mask = np.transpose(img_mask.get_fdata(dtype=np.float32), (2, 1, 0))
         if vol_insp.shape != mask.shape or not np.allclose(
             img_insp.affine, img_mask.affine, rtol=0.0, atol=1e-4
@@ -97,7 +98,7 @@ def extract_and_shard_patches(
                     f"Requested lobe mask missing for {scan_id}: {lobe_path}. "
                     "Do not silently continue a lobe-wise dataset without anatomical labels."
                 )
-            lobe_img = nib.load(str(lobe_path))
+            lobe_img: Any = nib.load(str(lobe_path))
             lobe_values = np.transpose(lobe_img.get_fdata(dtype=np.float32), (2, 1, 0))
             if lobe_values.shape != vol_insp.shape or not np.allclose(
                 lobe_img.affine, img_insp.affine, rtol=0.0, atol=1e-4
@@ -122,7 +123,7 @@ def extract_and_shard_patches(
         registered_exp_path = Path("data/processed/registered") / f"{case_id}_exp_warped.nii.gz"
         vol_exp = None
         if registered_exp_path.is_file():
-            exp_img = nib.load(str(registered_exp_path))
+            exp_img: Any = nib.load(str(registered_exp_path))
             vol_exp = np.transpose(exp_img.get_fdata(dtype=np.float32), (2, 1, 0))
             if vol_exp.shape != vol_insp.shape or not np.allclose(
                 exp_img.affine, img_insp.affine, rtol=0.0, atol=1e-4

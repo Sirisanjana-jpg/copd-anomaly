@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -142,7 +143,7 @@ def score_real_patches(
         raise ValueError("Encoder checkpoint is missing model_state_dict.")
     in_channels = int(checkpoint.get("in_channels", 1))
     sample, _ = dataset[0]
-    if int(sample.shape[0]) != in_channels:
+    if sample.shape[0] != in_channels:
         raise ValueError(
             f"Checkpoint expects {in_channels} channel(s), but shards contain {sample.shape[0]}."
         )
@@ -151,6 +152,7 @@ def score_real_patches(
     ).to(device_obj)
     encoder.load_state_dict(checkpoint["model_state_dict"])
     encoder.eval()
+    density: Any
     if density_type == "gmm":
         density = GaussianMixtureDensity.load(str(density_model_path))
         if density.training_mode != "real_patch_training":
@@ -216,11 +218,11 @@ def score_real_patches(
         )
     scan_records = []
     for (patient_id, scan_id), group in patch_scores.groupby(["patient_id", "scan_id"], sort=True):
-        row = {
+        row: dict[str, Any] = {
             "patient_id": str(patient_id),
             "scan_id": str(scan_id),
             "split": split_name,
-            "patch_count": int(len(group)),
+            "patch_count": len(group),
             "anomaly_mean": float(group["anomaly_score"].mean()),
             "anomaly_p90": float(group["anomaly_score"].quantile(0.90)),
             "anomaly_p95": float(group["anomaly_score"].quantile(0.95)),
@@ -229,7 +231,7 @@ def score_real_patches(
         }
         for lobe_id, name in {1: "rul", 2: "rml", 3: "rll", 4: "lul", 5: "lll"}.items():
             lobe_scores = group.loc[group["lobe_id"] == lobe_id, "anomaly_score"]
-            row[f"{name}_patch_count"] = int(len(lobe_scores))
+            row[f"{name}_patch_count"] = len(lobe_scores)
             row[f"{name}_anomaly_mean"] = (
                 float(lobe_scores.mean()) if len(lobe_scores) else float("nan")
             )
