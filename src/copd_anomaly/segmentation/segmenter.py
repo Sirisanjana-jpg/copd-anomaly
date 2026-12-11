@@ -179,9 +179,6 @@ class LungSegmenter(Segmenter):
                 ],
                 ml=True,
             )
-            print("Segmentation proxy dtype:", seg_nib.dataobj.dtype)
-            print("Segmentation shape:", seg_nib.shape)
-            print("Segmentation header dtype:", seg_nib.get_data_dtype())
             
             seg_xyz = np.asarray(seg_nib.dataobj)
 
@@ -203,11 +200,19 @@ class LungSegmenter(Segmenter):
                     f"{sorted(unexpected)}; expected a subset of {sorted(mapping)}. "
                     "Refusing to guess label semantics."
                 )
-            mapped = np.zeros(seg_xyz.shape, dtype=np.uint8)
-            for source_id, project_id in mapping.items():
-                mapped[seg_xyz == source_id] = project_id
-            result = np.transpose(mapped, (2, 1, 0))
-            return validate_lobe_mask(result, expected_shape=volume.shape, require_all=False)
+            # Reuse the uint8 segmentation array and map labels in place.
+           mapped = seg_xyz
+
+           for source_id, project_id in mapping.items():
+               np.copyto(mapped, project_id, where=mapped == source_id)
+
+           result = np.transpose(mapped, (2, 1, 0))
+
+           return validate_lobe_mask(
+               result,
+               expected_shape=volume.shape,
+               require_all=False,
+            )
         except Exception as exc:
             logger.exception(
                 "Five-lobe TotalSegmentator inference failed; no fallback mask is valid."
