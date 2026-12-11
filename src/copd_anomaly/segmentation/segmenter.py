@@ -201,18 +201,18 @@ class LungSegmenter(Segmenter):
                     "Refusing to guess label semantics."
                 )
             # Reuse the uint8 segmentation array and map labels in place.
-           mapped = seg_xyz
+            mapped = seg_xyz
 
-           for source_id, project_id in mapping.items():
-               np.copyto(mapped, project_id, where=mapped == source_id)
+            for source_id, project_id in mapping.items():
+                np.copyto(mapped, project_id, where=mapped == source_id)
 
-           result = np.transpose(mapped, (2, 1, 0))
+            result = np.transpose(mapped, (2, 1, 0))
 
-           return validate_lobe_mask(
-               result,
-               expected_shape=volume.shape,
-               require_all=False,
-            )
+            return validate_lobe_mask(
+                result,
+                expected_shape=volume.shape,
+                require_all=False,
+             )
         except Exception as exc:
             logger.exception(
                 "Five-lobe TotalSegmentator inference failed; no fallback mask is valid."
