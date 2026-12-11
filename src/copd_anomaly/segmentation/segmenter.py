@@ -179,6 +179,9 @@ class LungSegmenter(Segmenter):
                 ],
                 ml=True,
             )
+           print("Segmentation proxy dtype:", seg_nib.dataobj.dtype)
+           print("Segmentation shape:", seg_nib.shape)
+           print("Segmentation header dtype:", seg_nib.get_data_dtype())
             seg_xyz = np.asarray(seg_nib.get_fdata(), dtype=np.int16)
             if seg_xyz.shape != nib_img.shape:
                 raise ValueError(
