@@ -234,11 +234,49 @@ def stream_ctrate(
             completed_without_patches = set(
                 prior_log.loc[prior_log["status"] == "no_patches", "scan_id"].astype(str)
             )
-        volumes = split_frame.to_dict(orient="records")
+                volumes = split_frame.to_dict(orient="records")
+
         if max_volumes_per_split is not None:
             if max_volumes_per_split < 1:
-                raise ValueError("max_volumes_per_split must be positive when supplied.")
-            volumes = volumes[:max_volumes_per_split]
+                raise ValueError(
+                    "max_volumes_per_split must be positive when supplied."
+                )
+
+            required_dimensions = ["Rows", "Columns", "NumberofSlices"]
+            missing = [
+                col for col in required_dimensions
+                if col not in split_frame.columns
+            ]
+            if missing:
+                raise ValueError(
+                    f"Metadata missing dimensions required for safe smoke "
+                    f"selection: {missing}"
+                )
+
+            estimated_voxels = (
+                pd.to_numeric(split_frame["Rows"], errors="coerce")
+                * pd.to_numeric(split_frame["Columns"], errors="coerce")
+                * pd.to_numeric(split_frame["NumberofSlices"], errors="coerce")
+            )
+
+            if estimated_voxels.isna().any() or (estimated_voxels <= 0).any():
+                raise ValueError(
+                    "Invalid scan dimensions; cannot safely select smoke scans."
+                )
+
+            smoke_frame = split_frame.assign(
+                _estimated_voxels=estimated_voxels
+            ).sort_values("_estimated_voxels", kind="stable")
+
+            volumes = smoke_frame.head(max_volumes_per_split).drop(
+                columns="_estimated_voxels"
+            ).to_dict(orient="records")
+
+            logger.info(
+                "Smoke selection for %s: %s",
+                split_name,
+                [row["VolumeName"] for row in volumes],
+            )
 
         for row in volumes:
             volume_name = str(row["VolumeName"])
