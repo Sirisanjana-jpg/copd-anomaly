@@ -200,7 +200,7 @@ class LungSegmenter(Segmenter):
                     f"{sorted(unexpected)}; expected a subset of {sorted(mapping)}. "
                     "Refusing to guess label semantics."
                 )
-            # Reuse the uint8 segmentation array and map labels in place.
+                       # Reuse the uint8 segmentation array and map labels in place.
             mapped = seg_xyz
 
             for source_id, project_id in mapping.items():
@@ -212,7 +212,7 @@ class LungSegmenter(Segmenter):
                 result,
                 expected_shape=volume.shape,
                 require_all=False,
-             )
+            )
         except Exception as exc:
             logger.exception(
                 "Five-lobe TotalSegmentator inference failed; no fallback mask is valid."
