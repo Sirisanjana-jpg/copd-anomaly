@@ -1,5 +1,9 @@
 """Unit tests for CT-RATE split integrity and streaming preflight safety."""
+from pathlib import Path
 
+import nibabel as nib
+import numpy as np
+from copd_anomaly.data.ctrate_streamer import load_ctrate_hu
 from __future__ import annotations
 
 import pandas as pd
@@ -73,3 +77,28 @@ def test_streaming_rejects_invalid_patch_size_before_network_access(tmp_path) ->
             output_dir=tmp_path / "out",
             patch_size=1,
         )
+def test_load_ctrate_hu_applies_csv_scaling_and_preserves_padding(
+    tmp_path: Path,
+) -> None:
+    raw = np.full((8, 8, 8), 1000, dtype=np.int16)
+    raw[0, 0, 0] = 0
+    raw[1, 1, 1] = 2000
+
+    image_path = tmp_path / "synthetic.nii.gz"
+    nib.save(nib.Nifti1Image(raw, np.eye(4)), image_path)
+
+    _, hu, valid = load_ctrate_hu(
+        image_path,
+        slope=1.0,
+        intercept=-1024.0,
+    )
+
+    assert hu.shape == raw.shape
+    assert not valid[0, 0, 0]
+    assert hu[0, 0, 0] == pytest.approx(-1024.0)
+
+    assert valid[2, 2, 2]
+    assert hu[2, 2, 2] == pytest.approx(-24.0)
+
+    assert valid[1, 1, 1]
+    assert hu[1, 1, 1] == pytest.approx(976.0)
