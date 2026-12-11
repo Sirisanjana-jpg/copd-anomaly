@@ -182,7 +182,13 @@ class LungSegmenter(Segmenter):
             print("Segmentation proxy dtype:", seg_nib.dataobj.dtype)
             print("Segmentation shape:", seg_nib.shape)
             print("Segmentation header dtype:", seg_nib.get_data_dtype())
-            seg_xyz = np.asarray(seg_nib.get_fdata(), dtype=np.int16)
+            
+            seg_xyz = np.asarray(seg_nib.dataobj)
+
+            if seg_xyz.dtype != np.uint8:
+                raise TypeError(
+                   f"Expected uint8 segmentation labels, got {seg_xyz.dtype}."
+                )
             if seg_xyz.shape != nib_img.shape:
                 raise ValueError(
                     f"TotalSegmentator returned shape {seg_xyz.shape}; expected {nib_img.shape}."
