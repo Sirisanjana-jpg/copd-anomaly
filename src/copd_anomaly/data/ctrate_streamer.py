@@ -361,11 +361,7 @@ class CTRATEStreamer:
             downloaded_path = Path(local_file)
             stage = "load_and_resample"
 
-            img, vol_xyz, valid_xyz = load_ctrate_hu(
-                downloaded_path,
-                slope=slope,
-                intercept=intercept,
-            )
+            img, vol_xyz, valid_xyz = load_ctrate_hu(downloaded_path)
 
             if not np.isfinite(vol_xyz).all():
                 raise ValueError(f"Non-finite HU values found in {volume_name}.")
