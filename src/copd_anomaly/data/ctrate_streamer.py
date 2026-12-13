@@ -322,12 +322,10 @@ class CTRATEStreamer:
         )
 
     def stream_and_process_scan(
-        self,
-        volume_name: str,
-        patient_id: str,
-        writer: ShardedPatchWriter,
-        slope: float,
-        intercept: float,
+    self,
+    volume_name: str,
+    patient_id: str,
+    writer: ShardedPatchWriter,
     ) -> int:
         """Streams a single scan and extracts patches while enforcing cleanup."""
         token = os.environ.get("HF_TOKEN") or os.environ.get("HF_READ")
