@@ -295,8 +295,6 @@ def stream_ctrate(
                     volume_name=volume_name,
                     patient_id=patient_id,
                     writer=writer,
-                    slope=slope,
-                    intercept=intercept,
                 )
 
                 if count > 0:
