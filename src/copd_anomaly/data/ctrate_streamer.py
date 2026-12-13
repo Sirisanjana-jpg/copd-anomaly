@@ -34,8 +34,9 @@ TIERS = {
 }
 
 
+
 def ctrate_remote_path(volume_name: str) -> str:
-    """Build the nested CT-RATE Hub path from a volume filename."""
+    """Build the corrected CT-RATE fixed-volume Hub path."""
     name = Path(volume_name).name
 
     match = re.fullmatch(
@@ -49,51 +50,91 @@ def ctrate_remote_path(volume_name: str) -> str:
     subject = f"{split}_{subject_num}"
     series_dir = f"{subject}_{series}"
 
-    return f"dataset/{split}/{subject}/{series_dir}/{name}"
+    return (
+        f"dataset/{split}_fixed/"
+        f"{subject}/{series_dir}/{name}"
+    )
 
 
 def load_ctrate_hu(
     image_path: str | Path,
-    slope: float,
-    intercept: float,
 ) -> tuple[nib.Nifti1Image, np.ndarray, np.ndarray]:
-    """Load CT-RATE stored values and apply CSV rescale metadata once.
+    """
+    Load a CT-RATE fixed NIfTI volume.
+
+    Fixed volumes already contain HU-valued intensities.
+    Do not apply CSV RescaleSlope or RescaleIntercept again.
 
     Returns:
-        image: Canonical NIfTI image, retaining its spatial geometry.
+        image: Canonical image resampled to 1 mm.
         hu_xyz: HU volume in canonical XYZ orientation.
-        valid_xyz: Boolean mask identifying non-padding source voxels.
+        valid_xyz: Mask excluding the known -8192 padding sentinel.
     """
-    if not np.isfinite(slope) or slope == 0:
-        raise ValueError(f"Invalid CT-RATE rescale slope: {slope!r}")
-    if not np.isfinite(intercept):
-        raise ValueError(f"Invalid CT-RATE rescale intercept: {intercept!r}")
-
     source_img: Any = nib.load(str(image_path))
-    raw = np.asarray(source_img.dataobj.get_unscaled(), dtype=np.float32)
+
+    affine = np.asarray(source_img.affine, dtype=np.float64)
+    zooms = np.asarray(source_img.header.get_zooms()[:3], dtype=np.float64)
+
+    if not np.isfinite(affine).all():
+        raise ValueError(
+            f"Non-finite NIfTI affine; rejecting invalid geometry: {image_path}"
+        )
+
+    if not np.isfinite(zooms).all() or np.any(zooms <= 0):
+        raise ValueError(
+            f"Invalid NIfTI voxel spacing {zooms}: {image_path}"
+        )
+
+    if abs(np.linalg.det(affine[:3, :3])) < 1e-8:
+        raise ValueError(
+            f"Singular NIfTI affine; rejecting invalid geometry: {image_path}"
+        )
+
+    raw = np.asarray(
+        source_img.dataobj.get_unscaled(),
+        dtype=np.float32,
+    )
 
     if not np.isfinite(raw).all():
-        raise ValueError(f"Non-finite stored voxel values in {image_path}")
+        raise ValueError(
+            f"Non-finite stored voxel values in {image_path}"
+        )
 
-    # CT-RATE raw-zero voxels are treated as padding for this dataset.
-    # Keep the mask separately; do not infer validity from HU values.
-    valid_source = raw != 0
+    # CT-RATE fixed volumes use -8192 as a padding sentinel
+    # in files where this sentinel is present.
+    # Preserve zero and -1024 because these may be valid CT values.
+    valid_source = raw != -8192.0
 
-    hu = raw * np.float32(slope) + np.float32(intercept)
+    if not np.any(valid_source):
+        raise ValueError(f"No valid voxels in {image_path}")
+
+    # Fixed files already contain HU values.
+    hu = raw.copy()
     hu[~valid_source] = -1024.0
 
-    # Apply orientation to the HU data and its validity mask together.
-    hu_img = nib.Nifti1Image(hu, source_img.affine, source_img.header)
-    hu_img.set_sform(source_img.get_sform(), code=int(source_img.header["sform_code"]))
-    hu_img.set_qform(source_img.get_qform(), code=int(source_img.header["qform_code"]))
+    header = source_img.header.copy()
+    header.set_slope_inter(1.0, 0.0)
 
-    canonical_img = nib.as_closest_canonical(hu_img)
+    hu_img = nib.Nifti1Image(
+        hu,
+        affine,
+        header,
+    )
+
+    hu_img.set_sform(
+        source_img.get_sform(),
+        code=int(source_img.header["sform_code"]),
+    )
+    hu_img.set_qform(
+        source_img.get_qform(),
+        code=int(source_img.header["qform_code"]),
+    )
 
     valid_img = nib.Nifti1Image(
         valid_source.astype(np.uint8),
-        source_img.affine,
-        source_img.header,
+        affine,
     )
+
     valid_img.set_sform(
         source_img.get_sform(),
         code=int(source_img.header["sform_code"]),
@@ -102,21 +143,38 @@ def load_ctrate_hu(
         source_img.get_qform(),
         code=int(source_img.header["qform_code"]),
     )
-    canonical_valid_img = nib.as_closest_canonical(valid_img)
-    valid_xyz = canonical_valid_img.get_fdata(dtype=np.float32) > 0.5
 
-    # Resample both onto the same 1 mm output grid.
-    canonical_img = resample_to_output(canonical_img, voxel_sizes=(1.0, 1.0, 1.0), order=1)
-    valid_resampled = resample_to_output(canonical_valid_img, voxel_sizes=(1.0, 1.0, 1.0), order=0)
+    # Canonicalize both volumes together.
+    canonical_img = nib.as_closest_canonical(hu_img)
+    canonical_valid_img = nib.as_closest_canonical(valid_img)
+
+    # Resample both to the same physical 1 mm grid.
+    canonical_img = resample_to_output(
+        canonical_img,
+        voxel_sizes=(1.0, 1.0, 1.0),
+        order=1,
+    )
+
+    valid_resampled = resample_to_output(
+        canonical_valid_img,
+        voxel_sizes=(1.0, 1.0, 1.0),
+        order=0,
+    )
 
     hu_xyz = canonical_img.get_fdata(dtype=np.float32)
-    valid_xyz = valid_resampled.get_fdata(dtype=np.float32) > 0.5
+    valid_xyz = (
+        valid_resampled.get_fdata(dtype=np.float32) > 0.5
+    )
 
-    # Prevent interpolated values outside the source image from being treated
-    # as real CT voxels.
     hu_xyz[~valid_xyz] = -1024.0
 
+    if not np.isfinite(hu_xyz).all():
+        raise ValueError(
+            f"Non-finite resampled HU values in {image_path}"
+        )
+
     return canonical_img, hu_xyz, valid_xyz
+
 
 
 def extract_patient_id(volume_or_path: str) -> str:
