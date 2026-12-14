@@ -61,6 +61,7 @@ def test_interface_dataclasses():
         tre_stats={"mean_mm": 1.1, "sd_mm": 0.5},
     )
     assert reg_result.warped_volume.shape == (10, 10, 10)
+    assert reg_result.tre_stats is not None
     assert reg_result.tre_stats["mean_mm"] == 1.1
 
 
@@ -123,4 +124,3 @@ def test_no_secrets_in_tracked_files():
             content = root_file.read_text(encoding="utf-8", errors="ignore")
             matches = hf_token_regex.findall(content)
             assert len(matches) == 0, f"Potential Hugging Face secret detected in {root_file.name}!"
-
