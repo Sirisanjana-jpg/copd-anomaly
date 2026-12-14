@@ -77,28 +77,33 @@ def test_streaming_rejects_invalid_patch_size_before_network_access(tmp_path) ->
             output_dir=tmp_path / "out",
             patch_size=1,
         )
-def test_load_ctrate_hu_applies_csv_scaling_and_preserves_padding(
+def test_load_ctrate_hu_preserves_fixed_hu_and_padding(
     tmp_path: Path,
 ) -> None:
     raw = np.full((8, 8, 8), 1000, dtype=np.int16)
-    raw[0, 0, 0] = 0
+    raw[0, 0, 0] = -8192
     raw[1, 1, 1] = 2000
+    raw[2, 2, 2] = 0
 
     image_path = tmp_path / "synthetic.nii.gz"
     nib.save(nib.Nifti1Image(raw, np.eye(4)), image_path)
 
-    _, hu, valid = load_ctrate_hu(
-        image_path,
-        slope=1.0,
-        intercept=-1024.0,
-    )
+    _, hu, valid = load_ctrate_hu(image_path)
 
     assert hu.shape == raw.shape
+    assert valid.shape == raw.shape
+
+    # Only the observed -8192 sentinel is treated as invalid.
     assert not valid[0, 0, 0]
     assert hu[0, 0, 0] == pytest.approx(-1024.0)
 
-    assert valid[2, 2, 2]
-    assert hu[2, 2, 2] == pytest.approx(-24.0)
-
+    # Fixed-volume HU values must not receive CSV intercept scaling.
     assert valid[1, 1, 1]
-    assert hu[1, 1, 1] == pytest.approx(976.0)
+    assert hu[1, 1, 1] == pytest.approx(2000.0)
+
+    assert valid[3, 3, 3]
+    assert hu[3, 3, 3] == pytest.approx(1000.0)
+
+    # Zero is preserved as a valid voxel.
+    assert valid[2, 2, 2]
+    assert hu[2, 2, 2] == pytest.approx(0.0)
