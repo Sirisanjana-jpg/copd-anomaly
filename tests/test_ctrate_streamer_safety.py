@@ -1,17 +1,18 @@
 """Unit tests for CT-RATE split integrity and streaming preflight safety."""
+
+from __future__ import annotations
+
 from pathlib import Path
 
 import nibabel as nib
 import numpy as np
-from copd_anomaly.data.ctrate_streamer import load_ctrate_hu
-from __future__ import annotations
-
 import pandas as pd
 import pytest
 
 from copd_anomaly.data.ctrate_streamer import (
     create_tiered_splits,
     extract_patient_id,
+    load_ctrate_hu,
     verify_split_leakage,
 )
 from scripts.stream_ctrate import _load_resume_writer, stream_ctrate
