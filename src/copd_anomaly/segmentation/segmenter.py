@@ -179,7 +179,7 @@ class LungSegmenter(Segmenter):
                 ],
                 ml=True,
             )
-            
+
             seg_xyz = np.asarray(seg_nib.dataobj)
 
             if seg_xyz.dtype != np.uint8:
