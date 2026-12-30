@@ -15,6 +15,7 @@ import argparse
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -38,7 +39,7 @@ def audit_dirlab_archives(
         config = yaml.safe_load(f)
 
     cases_cfg = config.get("cases", {})
-    audit_results = {}
+    audit_results: dict[str, Any] = {}
     total_uncompressed_bytes = 0
     total_raw_image_bytes = 0
 
@@ -56,7 +57,7 @@ def audit_dirlab_archives(
                 "Proceeding with generic audit."
             )
 
-        case_report = {
+        case_report: dict[str, Any] = {
             "archive_name": zip_path.name,
             "archive_size_bytes": zip_path.stat().st_size,
             "members": [],
@@ -197,4 +198,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

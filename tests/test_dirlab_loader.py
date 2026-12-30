@@ -3,6 +3,7 @@ Unit tests for DIRLabLoader using small synthetic raw fixtures.
 """
 
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -140,7 +141,7 @@ def test_save_and_load_nifti(synthetic_dirlab_env):
     loader.save_nifti(vol_hu, spacing_zyx, out_path)
 
     assert out_path.exists()
-    loaded_nii = nib.load(str(out_path))
+    loaded_nii: Any = nib.load(str(out_path))
     # In NIfTI, shape is (X, Y, Z) = (16, 16, 8)
     assert loaded_nii.shape == (dims[0], dims[1], dims[2])
     assert np.isclose(loaded_nii.header.get_zooms(), (1.0, 1.0, 2.5)).all()
@@ -153,10 +154,10 @@ def test_dirlab_manifest_parquet_if_present():
         pytest.skip("Manifest not generated on disk yet.")
 
     import pandas as pd
+
     df = pd.read_parquet(manifest_path)
     assert len(df) == 20
     assert "hu_offset_verified" in df.columns
     assert df["hu_offset_verified"].all()
     assert set(df["phase"].unique()) == {"insp", "exp"}
     assert df["patient_id"].nunique() == 10
-

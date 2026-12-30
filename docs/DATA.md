@@ -61,3 +61,44 @@ Normal control scans for training density models $p(z)$ require:
    - `Pulmonary fibrotic sequela` = 0
    - `Bronchiectasis` = 0
 2. Quantitative patch emphysema fraction $< 0.01$ (voxels $< -950$ HU).
+
+### 2.4 18-Finding Multi-Label Targets
+The complete multi-label vocabulary derived from CT-RATE radiology reports comprises 18 findings:
+1. `Medical material`
+2. `Arterial wall calcification`
+3. `Cardiomegaly`
+4. `Pericardial effusion`
+5. `Coronary artery wall calcification`
+6. `Hiatal hernia`
+7. `Lymphadenopathy`
+8. `Emphysema`
+9. `Atelectasis`
+10. `Lung nodule`
+11. `Lung opacity`
+12. `Pulmonary fibrotic sequela`
+13. `Pleural effusion`
+14. `Mosaic attenuation pattern`
+15. `Peribronchial thickening`
+16. `Consolidation`
+17. `Bronchiectasis`
+18. `Interlobular septal thickening`
+
+Multi-label targets are encoded using strict ternary semantics ($1 = \text{present}, 0 = \text{absent}, \text{NaN} = \text{unknown}$). Unknown labels are never silently converted into negatives.
+
+### 2.5 Five-Lobe Anatomical Mapping and Patch Composition
+The canonical project lobe indexing is:
+- **1:** Right Upper Lobe (RUL)
+- **2:** Right Middle Lobe (RML)
+- **3:** Right Lower Lobe (RLL)
+- **4:** Left Upper Lobe (LUL)
+- **5:** Left Lower Lobe (LLL)
+
+Each patch manifest (`patch_manifest.parquet` and `patch_manifest.csv`) contains:
+- `patch_id`, `patient_id`, `scan_id`
+- `center_z`, `center_y`, `center_x`
+- `lobe_id` (dominant lobe ID, $1..5$ or $-1$ if unassigned)
+- `lung_fraction` (valid lung parenchyma / total patch voxels)
+- `volume_weight` (neutral uniform weighting placeholder $1.0$)
+- `laa950_fraction` (fraction of valid lung parenchyma $\le -950$ HU on original CT intensities)
+- `shard_name`, `index_in_shard`
+- `lobe_1_fraction` through `lobe_5_fraction` (fraction of valid lung voxels belonging to each lobe)
